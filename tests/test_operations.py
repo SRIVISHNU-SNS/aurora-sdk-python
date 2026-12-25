@@ -15,9 +15,11 @@ from aurorax_sdk import (
     CreateUserPhoneLinkResponse,
     ListRequestsResponse,
     ListUserPhoneNumbersResponse,
+    PersonalisationOptionsInput,
     PhoneTarget,
     RequestDetail,
     SubmitRequestFormResponseResult,
+    TargetOptionsInput,
     TriggerUserPhoneLinkResponse,
     UserDetailsInput,
     ValidateUserPhoneLinkResponse,
@@ -232,6 +234,90 @@ async def test_typed_request_body_omits_fields_left_unset(call, server):
         "user_details": {"phone_number": PHONE, "full_name": "Sam Doe"},
         "targets": [{"phone_number": "+14155550100", "name": "Clinic"}],
     }
+
+
+async def test_typed_request_body_sends_deadline_metadata_and_discovery_controls(call, server):
+    server.reply(httpx.Response(202, json=CREATED))
+    body = CreateSdkRequest(
+        objective="Ask about Saturday hours",
+        user_details=UserDetailsInput(phone_number=PHONE, full_name="Sam Doe"),
+        deadline="2030-06-01T17:00:00-07:00",
+        target_options=TargetOptionsInput(
+            initial_target_limit=10, allow_exceeding_target_limit=False
+        ),
+        personalisation_options=PersonalisationOptionsInput(languages=["hi", "en"]),
+        metadata={"external_id": "job_4821"},
+    )
+
+    await call("create_request", body)
+
+    assert json.loads(server.requests[0].content) == {
+        "objective": "Ask about Saturday hours",
+        "user_details": {"phone_number": PHONE, "full_name": "Sam Doe"},
+        "deadline": "2030-06-01T17:00:00-07:00",
+        "target_options": {"initial_target_limit": 10, "allow_exceeding_target_limit": False},
+        "personalisation_options": {"languages": ["hi", "en"]},
+        "metadata": {"external_id": "job_4821"},
+    }
+
+
+@pytest.mark.parametrize("limit", [0, 201])
+def test_target_options_reject_out_of_range_initial_target_limit(limit):
+    with pytest.raises(ValueError):
+        TargetOptionsInput(initial_target_limit=limit)
+
+
+def test_personalisation_options_allow_at_most_two_languages():
+    with pytest.raises(ValueError):
+        PersonalisationOptionsInput(languages=["hi", "en", "fr"])
+
+
+async def test_typed_responses_expose_metadata_and_call_timing_fields(call, server):
+    detail = {
+        **DETAIL,
+        "idempotency_key": "key-1",
+        "metadata": {"external_id": "job_4821"},
+        "calls": [
+            {
+                "id": "call_1",
+                "status": "completed",
+                "created_at": NOW,
+                "disclosure_end_seconds": 12.5,
+            }
+        ],
+    }
+    server.reply(httpx.Response(200, json=detail))
+
+    result = await call("get_request", REQUEST_ID)
+
+    assert result.idempotency_key == "key-1"
+    assert result.metadata == {"external_id": "job_4821"}
+    assert result.calls[0].disclosure_end_seconds == 12.5
+
+
+async def test_typed_responses_expose_list_metadata_and_transcript_timing(call, server):
+    list_item = {
+        **LIST_ITEM,
+        "idempotency_key": "key-1",
+        "metadata": {"external_id": "job_4821"},
+    }
+    transcript = {
+        **TRANSCRIPT,
+        "failure_reason": "Recipient hung up",
+        "disclosure_end_seconds": 8.0,
+    }
+    server.reply(
+        httpx.Response(200, json={"requests": [list_item], "total": 1, "limit": 20, "offset": 0}),
+        httpx.Response(200, json=transcript),
+    )
+
+    page = await call("list_requests")
+    call_transcript = await call("get_call_transcript", REQUEST_ID, "call 1")
+
+    assert page.requests[0].idempotency_key == "key-1"
+    assert page.requests[0].metadata == {"external_id": "job_4821"}
+    assert call_transcript.failure_reason == "Recipient hung up"
+    assert call_transcript.disclosure_end_seconds == 8.0
 
 
 async def test_unknown_enum_values_and_extra_fields_still_parse(call, server):

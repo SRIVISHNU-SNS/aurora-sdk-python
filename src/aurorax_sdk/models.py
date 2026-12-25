@@ -42,6 +42,8 @@ class TargetOptionsInput(_RequestModel):
     search_location: SearchLocationInput | None = None
     radius: int | None = Field(default=None, ge=100, le=500_000)
     country_blacklist: list[str] = Field(default_factory=list, max_length=250)
+    initial_target_limit: int = Field(default=200, ge=1, le=200)
+    allow_exceeding_target_limit: bool = True
 
 
 class VoicePreferenceInput(_RequestModel):
@@ -55,6 +57,7 @@ class PersonalisationOptionsInput(_RequestModel):
 
     caller_id: str | None = None
     voice_preference: VoicePreferenceInput | None = None
+    languages: list[str] | None = Field(default=None, max_length=2)
 
 
 class UserDetailsInput(_RequestModel):
@@ -91,10 +94,12 @@ class CreateSdkRequest(_RequestModel):
 
     objective: str = Field(min_length=1, max_length=4000)
     user_details: UserDetailsInput
+    deadline: datetime | None = None
     targets: list[PhoneTarget | NamedBusinessTarget | GmapsLinkTarget] = Field(default_factory=list)
     target_options: TargetOptionsInput = Field(default_factory=TargetOptionsInput)
     personalisation_options: PersonalisationOptionsInput | None = None
     webhook_uri: str | None = None
+    metadata: dict[str, Any] | None = None
     idempotency_key: str | None = Field(default=None, min_length=1, max_length=128)
 
 
@@ -148,6 +153,8 @@ class RequestListItem(_ResponseModel):
     targets: list[dict[str, Any]] = Field(default_factory=list)
     target_options: dict[str, Any] = Field(default_factory=dict)
     overall_summary: str | None = None
+    idempotency_key: str | None = None
+    metadata: dict[str, Any] | None = None
     call_count: int = 0
     result_count: int = 0
     created_at: datetime
@@ -215,6 +222,7 @@ class RequestCallSummary(_ResponseModel):
     scheduled_at: datetime | None = None
     completed_at: datetime | None = None
     duration_seconds: float | None = None
+    disclosure_end_seconds: float | None = None
     has_recording: bool = False
     has_transcript: bool = False
     created_at: datetime
@@ -241,6 +249,8 @@ class RequestDetail(_ResponseModel):
     results: list[RequestResultItem] = Field(default_factory=list)
     calls: list[RequestCallSummary] = Field(default_factory=list)
     webhook_uri: str | None = None
+    idempotency_key: str | None = None
+    metadata: dict[str, Any] | None = None
     created_at: datetime
     submitted_at: datetime | None = None
     completed_at: datetime | None = None
@@ -266,7 +276,9 @@ class CallTranscriptResponse(_ResponseModel):
     request_id: str
     status: str
     completion_category: str | None = None
+    failure_reason: str | None = None
     summary: str | None = None
+    disclosure_end_seconds: float | None = None
     items: list[CallTranscriptItem] = Field(default_factory=list)
 
 
